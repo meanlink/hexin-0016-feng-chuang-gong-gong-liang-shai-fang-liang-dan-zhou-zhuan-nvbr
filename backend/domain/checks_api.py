@@ -2,10 +2,11 @@ from fastapi import APIRouter, Depends
 
 from core.access import allow
 from core.db import transaction
-from domain.check_inputs import Collect, EventTime, Extension, MoistureReading
+from domain.check_inputs import Collect, EventTime, Extension, MoistureReading, Unhang
 from domain.extensions import extend_wet_load
 from domain.handling import hand_over, hang, inspect
 from domain.slip_store import fetch_slip
+from domain.unhang import get_unhang, unhang
 
 router = APIRouter(prefix="/slips/{slip_code}", tags=["实挂与取件"])
 
@@ -41,3 +42,15 @@ def extend(slip_code: str, payload: Extension):
 def claim(slip_code: str, payload: Collect):
     with transaction() as conn:
         return hand_over(conn, slip_code, payload.claim_tag, payload.at)
+
+
+@router.post("/unhang", dependencies=[Depends(allow("admin", "operator"))])
+def remove_hanging(slip_code: str, payload: Unhang):
+    with transaction() as conn:
+        return unhang(conn, slip_code, payload.at)
+
+
+@router.get("/unhang", dependencies=[Depends(allow("admin", "operator", "viewer"))])
+def unhang_detail(slip_code: str):
+    with transaction() as conn:
+        return get_unhang(conn, slip_code)

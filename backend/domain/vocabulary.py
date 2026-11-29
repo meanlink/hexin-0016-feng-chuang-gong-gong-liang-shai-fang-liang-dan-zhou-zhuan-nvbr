@@ -29,6 +29,7 @@ class SlipState(StrEnum):
     READY = "ready"
     RELEASED = "released"
     WITHDRAWN = "withdrawn"
+    UNHUNG = "unhung"
 
 
 MOISTURE_LIMITS = {Textile.COTTON: 13, Textile.DENIM: 14, Textile.WOOL: 16}

@@ -49,6 +49,7 @@ curl -fsS -X POST http://127.0.0.1:18365/auth/login \
 | 提交晾单和读取估算结果 | `POST /bays/{bay_code}/requests`、`GET /jobs/{id}`、`GET /slips/{slip_code}` |
 | 实挂、验干、登记续挂 | `POST /slips/{slip_code}/hang`、`POST /slips/{slip_code}/checks`、`POST /slips/{slip_code}/extend` |
 | 取消候补或未挂单；验干后取件 | `POST /slips/{slip_code}/withdraw`、`POST /slips/{slip_code}/handover` |
+| 住户提前取走挂着的衣物（撤挂） | `POST /slips/{slip_code}/unhang`、`GET /slips/{slip_code}/unhang` |
 | 查历史覆盖，设置空挂位开闭 | `GET /drying-observations/coverage`、`PATCH /bays/{bay_code}/availability` |
 
 Compose 支持 `GATEWAY_PORT`、`BACKEND_PORT`、`DB_PORT`、`DB_PASSWORD`、`JWT_SECRET`、`SEED_DEMO` 及三个 `DEMO_*_PASSWORD`。本地调试可安装 `backend/requirements.txt`，将 `DATABASE_URL`、`REDIS_URL`、`JWT_SECRET` 指向本机服务，再从 `backend/` 启动 `uvicorn main:app` 和 `python -m core.queue_worker`。使用 `docker compose down` 停服时会保留业务卷。
@@ -59,6 +60,24 @@ Compose 支持 `GATEWAY_PORT`、`BACKEND_PORT`、`DB_PORT`、`DB_PASSWORD`、`JW
 - 模型在对数分钟上使用加权高斯核密度估计。带宽用加权标准差和有效样本数计算，并设 0.08 下限。求出累积分布的中位数和第九十分位后指数还原，再向上按整分钟取整。预测响应包含有效样本量、带宽和训练观察摘要。
 - 预约按 P90 初设窗口，开始实挂后按实挂时刻重算。候补顺序遵循候补号，预估窗口依次从当前挂位预计清空时刻向后推。湿检后的续挂会推迟后续预计窗口。提前验干和取件时按真实清空时刻释放并递补。
 - 验干读数阈值为演示测量口径，用于本项目状态控制。只用实挂到首次通过验干的时长更新历史，过长的养护记录不能直接成为普通干燥样本。
+
+## 撤挂口径
+
+住户等不及、提前把仍在挂位上的衣物取走时，值班员提交撤挂（`POST /slips/{slip_code}/unhang`，带事件时刻）。
+
+- 撤挂时刻不得早于实挂时刻，也不得早于最后一次湿检时刻；只接受仍在挂（`hanging`）的晾单。已通过验干（`ready`）的单子只能验牌交接，撤挂与验干/取件互斥，以先入账的事件为准，后到者返回 409。
+- 撤挂按其事件时刻腾出挂位，最早候补立即按候补号递补接管。撤挂重试是幂等的：返回同一条撤挂事件，不重复叫号、不重复记样本。
+- 撤挂不产生已知晾干时长，只记录一条删失下限：实挂到最后一次测出未干的时长（`lower_bound_minutes`）。从未湿检过也照样放位，下限记 0。下限观察以 `is_censored=true`、`source_event='unhang'` 入库，不参与 KDE；KDE 仍只使用完单交接产生的已知晾干时长（`is_censored=false`）。
+- P90 估不出时（合格历史少于 20 条、局部有效样本少于 12 条或输入离测次过远），任务落为 `failed` 并在 `error` 写明原因，不建晾单、不占挂位、不发候补号。
+
+## 本地测试
+
+`tests/` 用嵌入式 PostgreSQL（首次运行自动下载本机架构的 PG 二进制）和 fakeredis 跑真实迁移与 HTTP 端到端，不依赖 docker：
+
+```sh
+pip install -r requirements-dev.txt
+python -m pytest
+```
 
 ## 目录和许可
 

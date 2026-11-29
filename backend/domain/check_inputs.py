@@ -20,3 +20,7 @@ class Extension(Input):
 
 class Collect(EventTime):
     claim_tag: Code
+
+
+class Unhang(EventTime):
+    pass
